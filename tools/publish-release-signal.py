@@ -27,7 +27,8 @@ def main():
     requested = os.environ.get("RELEASE_TAG", tag)
     if requested != tag or release["draft"] or release["prerelease"] or not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
         raise ValueError("Only the current stable release can be announced")
-    for name in ["StudyPet.exe", "StudyPet-mac.zip", "StudyPet-mac.zip.sha256", "install-mac.sh"]:
+    files = {}
+    for name in ["StudyPet.exe", "StudyPet-mac.zip", "StudyPet-mac.zip.sha256", "install-mac.sh", "asset-manifest.json"]:
         matches = [asset for asset in release["assets"] if asset["name"] == name]
         if len(matches) != 1:
             raise ValueError("Missing or duplicate asset " + name)
@@ -38,6 +39,13 @@ def main():
         data = fetch(url)
         if len(data) != asset["size"] or "sha256:" + hashlib.sha256(data).hexdigest() != asset.get("digest"):
             raise ValueError("Size or digest mismatch for " + name)
+        files[name] = data
+    # What the running apps read: a wrong list would leave every one of them on the old version.
+    manifest = json.loads(files["asset-manifest.json"])
+    listed = {asset["name"]: (asset["size"], asset["sha256"]) for asset in manifest["assets"]}
+    for name in ["StudyPet.exe", "StudyPet-mac.zip"]:
+        if manifest["version"] != tag[1:] or listed.get(name) != (len(files[name]), hashlib.sha256(files[name]).hexdigest()):
+            raise ValueError("asset-manifest.json does not describe " + name)
     if json.loads(fetch(api, github_token))["tag_name"] != tag:
         raise ValueError("The latest release changed during verification")
     credentials = urllib.parse.urlencode({"grant_type": "refresh_token", "refresh_token": os.environ["FIREBASE_RELEASE_REFRESH_TOKEN"]}).encode()
